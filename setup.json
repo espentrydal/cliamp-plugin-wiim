@@ -1,0 +1,11 @@
+{
+  "intro": "Control a WiiM or LinkPlay streamer on your network.",
+  "needs": [
+    "The device IP address and UPnP port, for example 192.0.2.10:49152",
+    "The same IP:port in allowed_private_addresses under [plugins] in config.toml"
+  ],
+  "next": "Run: cliamp plugins call wiim status",
+  "fields": {
+    "address": {"required": true, "help": "IP:port of the device's UPnP server. Port 49152 is common."}
+  }
+}
