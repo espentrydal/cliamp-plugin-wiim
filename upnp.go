@@ -155,6 +155,15 @@ func (d Device) SetVolume(v int) error {
 	return err
 }
 
+// State returns the transport state, for example PLAYING or PAUSED_PLAYBACK.
+func (d Device) State() (string, error) {
+	t, err := d.Call(avTransport, "GetTransportInfo", instance)
+	if err != nil {
+		return "", err
+	}
+	return t["CurrentTransportState"], nil
+}
+
 // Status is what the device plays now.
 type Status struct {
 	State                string // PLAYING, PAUSED_PLAYBACK, STOPPED, TRANSITIONING, NO_MEDIA_PRESENT

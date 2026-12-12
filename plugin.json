@@ -2,18 +2,20 @@
   "abi": 1,
   "id": "wiim",
   "name": "WiiM",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Control a WiiM or LinkPlay streamer from cliamp.",
   "permissions": [
     "http",
     "control",
-    "keymap"
+    "keymap",
+    "ui"
   ],
   "events": [
     "app.start"
   ],
   "commands": [
     "send",
+    "search",
     "status",
     "play",
     "pause",
@@ -30,6 +32,7 @@
     }
   ],
   "keys": {
-    "alt+w": "Send the queue to the WiiM"
+    "alt+w": "Send the queue to the WiiM",
+    "alt+f": "Search Qobuz on the WiiM"
   }
 }

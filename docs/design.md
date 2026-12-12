@@ -91,7 +91,9 @@ that track. Without DIDL metadata, the device shows the title and artist as
 3. M3, URL hand-off for radio and direct HTTP tracks. Done and tested end to
    end in cliamp main.
 4. D6-b, browse Qobuz through the device, so that no Qobuz app key is
-   needed. Investigated, see section 6.
+   needed. Search screen done (see section 6): `alt+f` or
+   `cliamp plugins call wiim search`, then play a track, the rest of the
+   results, or the whole album from that track.
 5. M4, more native services, each after a capture and a test on hardware.
 6. M5, release `wiim.wasm` and open a PR to the community plugin list.
 
@@ -117,6 +119,10 @@ a WiiM Pro.
 
 So keyless browsing covers search, albums by ID and playlists by ID, but not
 the user's library lists.
+
+5. A pause sent while the device still loads a queue (state `load`) is lost.
+   The plugin keeps the device muted until a pause holds, and stops the
+   device if it never does, so a search never plays aloud.
 
 ## 7. Open questions
 
