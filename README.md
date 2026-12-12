@@ -5,7 +5,7 @@ Use [cliamp](https://github.com/bjarneo/cliamp) as a controller for a WiiM
 to the WiiM. The WiiM signs in to Qobuz and streams the music itself. No audio
 goes through the computer that runs cliamp.
 
-Status: early development. Nothing to install yet.
+Status: early development. Nothing to install yet. See [docs/design.md](docs/design.md).
 
 ## How it works
 
