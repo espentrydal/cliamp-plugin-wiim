@@ -68,16 +68,34 @@ index. The device fills in the stream URL of each track itself, when it plays
 that track. Without DIDL metadata, the device shows the title and artist as
 "unknow", so the plugin always sends metadata.
 
-## 4. Milestones
+## 4. Device behaviour found in testing
 
-1. M1, device control only: transport, volume and now playing, for any source.
-2. M2, Qobuz hand-off: send the current list, with metadata, and start at the
-   current track.
-3. M3, URL hand-off for radio and direct HTTP tracks, with gapless next-URI.
-4. M4, more native services, each after a capture and a test on hardware.
-5. M5, release `wiim.wasm` and open a PR to the community plugin list.
+1. Right after a source switch (`CreateQueue`, `SetAVTransportURI`), the
+   device drops its connections, and the next request can fail with EOF. The
+   plugin retries transport errors up to three times, waiting 0.3, 0.6 and
+   0.9 seconds.
+2. In URL mode the device holds one URL and one next URL (`NrTracks` 1), so
+   AVTransport `Next` does nothing. The plugin keeps the sent run, and its
+   `next` and `prev` commands play the neighbouring URL. A 5 second timer
+   arms the next URL with `SetNextAVTransportURI` when the device moves on.
+3. The device shows the DIDL title and artist from the queue metadata and
+   from `CurrentURIMetaData`.
 
-## 5. Open questions
+## 5. Milestones
+
+1. M1, device control only: transport, volume and now playing, for any
+   source. Done.
+2. M2, Qobuz hand-off from cliamp's Qobuz provider (users with their own
+   Qobuz app key). Done and tested on the device; not yet run end to end in
+   cliamp, because cliamp main has no Qobuz provider without a key.
+3. M3, URL hand-off for radio and direct HTTP tracks. Done and tested end to
+   end in cliamp main.
+4. D6-b, browse the services the device is signed in to (Qobuz and others)
+   through the device, so that no Qobuz app key is needed. Not started.
+5. M4, more native services, each after a capture and a test on hardware.
+6. M5, release `wiim.wasm` and open a PR to the community plugin list.
+
+## 6. Open questions
 
 1. What does cliamp do when the user presses Enter on a track while a send is
    active? Stop local playback, or treat Enter as a send?

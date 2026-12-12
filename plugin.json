@@ -2,12 +2,34 @@
   "abi": 1,
   "id": "wiim",
   "name": "WiiM",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Control a WiiM or LinkPlay streamer from cliamp.",
-  "permissions": ["http"],
-  "events": ["app.start"],
-  "commands": ["status", "play", "pause", "toggle", "stop", "next", "prev", "vol"],
+  "permissions": [
+    "http",
+    "control",
+    "keymap"
+  ],
+  "events": [
+    "app.start"
+  ],
+  "commands": [
+    "send",
+    "status",
+    "play",
+    "pause",
+    "toggle",
+    "stop",
+    "next",
+    "prev",
+    "vol"
+  ],
   "fields": [
-    {"key": "address", "label": "Device UPnP address (IP:port)"}
-  ]
+    {
+      "key": "address",
+      "label": "Device UPnP address (IP:port)"
+    }
+  ],
+  "keys": {
+    "alt+w": "Send the queue to the WiiM"
+  }
 }

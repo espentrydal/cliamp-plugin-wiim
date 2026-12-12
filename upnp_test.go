@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"strings"
 	"testing"
 )
@@ -97,5 +98,19 @@ func TestFormatStatus(t *testing.T) {
 	want := "playing, volume 40\nSong - Band\n0:01:00 / 0:03:00"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestCallRetriesTransportErrors(t *testing.T) {
+	calls := 0
+	d := Device{Address: "x:1", Post: func(string, map[string]string, string) (int, string, error) {
+		calls++
+		if calls < 3 {
+			return 0, "", io.EOF
+		}
+		return 200, reply("Play", ""), nil
+	}}
+	if err := d.Play(); err != nil || calls != 3 {
+		t.Errorf("err = %v, calls = %d", err, calls)
 	}
 }

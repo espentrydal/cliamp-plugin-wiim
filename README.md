@@ -5,7 +5,7 @@ Use [cliamp](https://github.com/bjarneo/cliamp) as a controller for a WiiM
 to the WiiM. The WiiM signs in to Qobuz and streams the music itself. No audio
 goes through the computer that runs cliamp.
 
-Status: early development. Nothing to install yet. See [docs/design.md](docs/design.md).
+Status: early development. Device control and hand-off of Qobuz tracks and HTTP streams work; there is no release yet. See [docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -27,4 +27,4 @@ Status: early development. Nothing to install yet. See [docs/design.md](docs/des
 
 | Device | Firmware | Result |
 |---|---|---|
-| WiiM Mini | 4.6.833047 | Queue of Qobuz IDs plays; the device resolves the streams (24-bit/96 kHz) |
+| WiiM Mini | 4.6.833047 | Control, Qobuz queue (the device resolves the streams, 24-bit/96 kHz) and HTTP streams work |

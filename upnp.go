@@ -6,6 +6,7 @@ import (
 	"html"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Service identifies a UPnP service on the device.
@@ -29,6 +30,7 @@ type Poster func(url string, headers map[string]string, body string) (int, strin
 type Device struct {
 	Address string // IP:port
 	Post    Poster
+	Sleep   func(time.Duration) // waits between retries; nil retries at once
 }
 
 func envelope(svc Service, action string, args []Arg) string {
@@ -52,7 +54,22 @@ func (d Device) Call(svc Service, action string, args ...Arg) (map[string]string
 		"Content-Type": `text/xml; charset="utf-8"`,
 		"SOAPACTION":   fmt.Sprintf(`"%s#%s"`, svc.Type, action),
 	}
-	status, body, err := d.Post("http://"+d.Address+svc.Control, headers, envelope(svc, action, args))
+	// The WiiM drops its connections for a moment after it switches source,
+	// so the next request can fail with EOF. Retry transport errors briefly.
+	var (
+		status int
+		body   string
+		err    error
+	)
+	for attempt := range 4 {
+		if attempt > 0 && d.Sleep != nil {
+			d.Sleep(time.Duration(attempt) * 300 * time.Millisecond)
+		}
+		status, body, err = d.Post("http://"+d.Address+svc.Control, headers, envelope(svc, action, args))
+		if err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("wiim: %s: %w", action, err)
 	}
