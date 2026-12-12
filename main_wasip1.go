@@ -42,14 +42,11 @@ func message(text string) {
 }
 
 func handle(method string, params json.RawMessage) (any, error) {
+	if out, ok, err := handleProvider(method, params); ok {
+		return out, err
+	}
 	switch method {
 	case "key":
-		var k struct{ Key string }
-		_ = json.Unmarshal(params, &k)
-		if k.Key == "alt+f" {
-			openSearch("")
-			return nil, nil
-		}
 		out, err := send(device())
 		if err != nil {
 			message(err.Error())
@@ -63,19 +60,9 @@ func handle(method string, params json.RawMessage) (any, error) {
 		switch p.ID {
 		case followTimer:
 			follow(device())
-		case lookupTimer:
-			pollLookup(device())
+		case syncTimer:
+			syncDevice()
 		}
-		return nil, nil
-	case "ui.result":
-		var p struct {
-			Token  string            `json:"token"`
-			Action string            `json:"action"`
-			Index  int               `json:"index"`
-			Values map[string]string `json:"values"`
-		}
-		_ = json.Unmarshal(params, &p)
-		onResult(p.Token, p.Action, p.Index, p.Values)
 		return nil, nil
 	}
 	cmd, ok := strings.CutPrefix(method, "command.")
@@ -87,13 +74,6 @@ func handle(method string, params json.RawMessage) (any, error) {
 	switch cmd {
 	case "send":
 		return send(device())
-	case "search":
-		q := strings.TrimSpace(strings.Join(args, " "))
-		if q == "" {
-			openSearch("")
-			return "opened the search screen", nil
-		}
-		return "searching", startLookup(device(), &lookup{queue: searchQueue, query: q}, searchContext(q))
 	case "next", "prev":
 		if session != nil {
 			return step(device(), map[string]int{"next": 1, "prev": -1}[cmd])

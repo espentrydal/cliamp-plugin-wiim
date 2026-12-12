@@ -83,19 +83,14 @@ that track. Without DIDL metadata, the device shows the title and artist as
 
 ## 5. Milestones
 
-1. M1, device control only: transport, volume and now playing, for any
-   source. Done.
-2. M2, Qobuz hand-off from cliamp's Qobuz provider (users with their own
-   Qobuz app key). Done and tested on the device; not yet run end to end in
-   cliamp, because cliamp main has no Qobuz provider without a key.
-3. M3, URL hand-off for radio and direct HTTP tracks. Done and tested end to
-   end in cliamp main.
-4. D6-b, browse Qobuz through the device, so that no Qobuz app key is
-   needed. Search screen done (see section 6): `alt+f` or
-   `cliamp plugins call wiim search`, then play a track, the rest of the
-   results, or the whole album from that track.
-5. M4, more native services, each after a capture and a test on hardware.
-6. M5, release `wiim.wasm` and open a PR to the community plugin list.
+1. M1, device control only. Done.
+2. M2, Qobuz hand-off from cliamp's Qobuz provider. Done on the device.
+3. M3, URL hand-off for radio and direct HTTP tracks. Done.
+4. D6-b, search Qobuz through the device. Done (section 6).
+5. A1, the WiiM provider (section 7). Done and tested; it replaces the
+   plugin's own search screen and the `alt+f` key.
+6. M4, more native services, each after a capture and a test on hardware.
+7. M5, release `wiim.wasm` and open a PR to the community plugin list.
 
 ## 6. Browsing through the device (D6-b)
 
@@ -124,10 +119,41 @@ the user's library lists.
    The plugin keeps the device muted until a pause holds, and stops the
    device if it never does, so a search never plays aloud.
 
-## 7. Open questions
+## 7. The WiiM provider (A1)
 
-1. What does cliamp do when the user presses Enter on a track while a send is
-   active? Stop local playback, or treat Enter as a send?
-2. Should the device follow cliamp's queue edits after a send?
-3. Do grouped (multiroom) devices need a leader-only rule?
-4. What are the queue size limits on the device?
+The plugin registers a cliamp provider. cliamp browses, queues and keeps the
+clock; the device plays.
+
+1. `provider.search` and `provider.album_tracks` run a device lookup
+   (section 6). `provider.albums` lists the albums of the last search.
+2. `provider.resolve` starts the track on the device, waits until the device
+   plays it, reads the length from `GetPositionInfo`, and returns a silent
+   8 kHz 8-bit WAV that is 6 seconds longer than the track. The plugin
+   generates the bytes in `provider.read`.
+3. The device always reaches the end first. A one-second sync timer then calls
+   `player.next`, either when the device has moved to the next track of its
+   queue, or when it has stopped at the end of the run it holds.
+4. `playback.state` (pause and resume), `player.seek`, `playback.stop` and
+   `app.quit` are repeated on the device. Leaving the provider's tracks
+   pauses the device.
+5. The sync timer also compares the clocks and moves cliamp when they differ
+   by more than 2 seconds.
+6. Last.fm tracks have IDs of the form `lf:<artist>\t<title>`. Resolve
+   matches them through a device search and plays the match on its own.
+
+Found in testing:
+
+1. The device keeps only its current queue. `BrowseQueueEx` and
+   `PlayQueueWithIndex` with an unknown name use the current queue. After a
+   lookup the plugin creates cliamp's queue again before it resumes.
+2. While a queue loads, `GetPositionInfo` reports positions of the old queue,
+   and a seek is lost. The plugin waits for `PLAYING`.
+3. The host's `player.seek` takes an offset, not a position.
+4. A 1 kHz silent stream made cliamp's clock run too fast; 8 kHz keeps time.
+5. Presets (`GetKeyMapping`) carry only a name and a cover, not tracks.
+
+## 8. Open questions
+
+1. Should quitting cliamp also release a WiiM that plays a URL hand-off?
+2. Do grouped (multiroom) devices need a leader-only rule?
+3. What are the queue size limits on the device?

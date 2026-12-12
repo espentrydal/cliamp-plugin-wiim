@@ -143,6 +143,10 @@ func (d Device) BrowseQueue(name string, index, n int) (int, []Result, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	// The device answers for its current queue when the name is unknown.
+	if !strings.Contains(r["QueueContext"], "<ListName>"+esc(name)+"</ListName>") {
+		return 0, nil, nil
+	}
 	count, results := parseQueue(r["QueueContext"])
 	return count, results, nil
 }

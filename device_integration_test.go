@@ -96,27 +96,15 @@ func TestDeviceSearch(t *testing.T) {
 	if q == "" {
 		t.Skip("WIIM_SEARCH not set")
 	}
-	muted, err := d.Mute()
+	found, err := d.Lookup(searchQueue, searchContext(q), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SetMute(true); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = d.Pause(); _ = d.SetMute(muted) }()
-	if err := d.CreateQueue(searchContext(q)); err != nil {
-		t.Fatal(err)
-	}
-	var found []Result
-	for range 8 {
-		time.Sleep(time.Second)
-		var n int
-		if n, found, err = d.BrowseQueue(searchQueue, 1, maxResults); err == nil && n > 0 {
-			break
-		}
+	if s, err := d.State(); err != nil || s == "PLAYING" {
+		t.Errorf("device state after lookup: %q %v", s, err)
 	}
 	if len(found) == 0 {
-		t.Fatalf("no results, err %v", err)
+		t.Fatal("no results")
 	}
 	t.Logf("%d results, first %+v", len(found), found[0])
 	if found[0].ID == "" || found[0].Title == "" || found[0].AlbumID == "" {

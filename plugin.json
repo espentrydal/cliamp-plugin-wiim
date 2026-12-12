@@ -2,20 +2,25 @@
   "abi": 1,
   "id": "wiim",
   "name": "WiiM",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Control a WiiM or LinkPlay streamer from cliamp.",
   "permissions": [
     "http",
     "control",
     "keymap",
-    "ui"
+    "provider",
+    "credentials"
   ],
   "events": [
-    "app.start"
+    "app.start",
+    "app.quit",
+    "track.change",
+    "playback.state",
+    "player.seek",
+    "playback.stop"
   ],
   "commands": [
     "send",
-    "search",
     "status",
     "play",
     "pause",
@@ -29,10 +34,25 @@
     {
       "key": "address",
       "label": "Device UPnP address (IP:port)"
+    },
+    {
+      "key": "lastfm_user",
+      "label": "Last.fm user (optional)"
+    },
+    {
+      "key": "lastfm_key",
+      "label": "Last.fm API key (optional)",
+      "secret": true
     }
   ],
   "keys": {
-    "alt+w": "Send the queue to the WiiM",
-    "alt+f": "Search Qobuz on the WiiM"
+    "alt+w": "Send the queue to the WiiM (radio and other streams)"
+  },
+  "provider": {
+    "features": [
+      "resolve",
+      "search",
+      "albums"
+    ]
   }
 }

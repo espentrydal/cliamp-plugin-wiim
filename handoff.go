@@ -33,10 +33,10 @@ func (k Kind) String() string {
 
 // classify returns how a track path is handed to the device, and the value to hand over.
 func classify(path string) (Kind, string) {
-	for _, prefix := range []string{"plugin://qobuz/", "qobuz://track/"} {
+	for _, prefix := range []string{"plugin://qobuz/", "qobuz://track/", providerPath} {
 		if rest, ok := strings.CutPrefix(path, prefix); ok {
 			id, err := url.PathUnescape(rest)
-			if err != nil || id == "" {
+			if err != nil || id == "" || strings.HasPrefix(id, lastfmPrefix) {
 				return Unsupported, ""
 			}
 			return Qobuz, id
