@@ -1,0 +1,6 @@
+# Build output
+*.wasm
+/dist/
+# Local notes and device captures stay out of the public repo
+/local/
+*.log
