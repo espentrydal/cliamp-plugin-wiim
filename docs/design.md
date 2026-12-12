@@ -90,12 +90,35 @@ that track. Without DIDL metadata, the device shows the title and artist as
    cliamp, because cliamp main has no Qobuz provider without a key.
 3. M3, URL hand-off for radio and direct HTTP tracks. Done and tested end to
    end in cliamp main.
-4. D6-b, browse the services the device is signed in to (Qobuz and others)
-   through the device, so that no Qobuz app key is needed. Not started.
+4. D6-b, browse Qobuz through the device, so that no Qobuz app key is
+   needed. Investigated, see section 6.
 5. M4, more native services, each after a capture and a test on hardware.
 6. M5, release `wiim.wasm` and open a PR to the community plugin list.
 
-## 6. Open questions
+## 6. Browsing through the device (D6-b)
+
+Tested on a WiiM Mini, firmware 4.6.833047. The notes of
+[wiimscreen](https://github.com/couzinc/wiimscreen) report the same results on
+a WiiM Pro.
+
+1. `SearchQueueOnline`, `GetQueueOnline` and `GetUserFavorites` fail with a
+   UPnP 501 error.
+2. Search works through a queue. `CreateQueue` with a Qobuz `SearchUrl`
+   (`track/search?query=...`) and no tracks makes the device run the search
+   with its own sign-in. `BrowseQueueEx(name, index, count)` then pages the
+   results: track ID, title, artist, album, album ID and cover. The catch is
+   that the queue starts playing, so the plugin must mute, pause and restore.
+3. `album/get` and `playlist/get` expand to tracks. Favourite albums and the
+   list of user playlists do not. Favourite tracks did not expand in our
+   test.
+4. `GetUserInfo` returns the device's Qobuz credentials without
+   authentication. The plugin does not use it, because that would reuse the
+   device maker's licensed credentials outside the device.
+
+So keyless browsing covers search, albums by ID and playlists by ID, but not
+the user's library lists.
+
+## 7. Open questions
 
 1. What does cliamp do when the user presses Enter on a track while a send is
    active? Stop local playback, or treat Enter as a send?
