@@ -5,8 +5,7 @@ Play Qobuz on a WiiM (LinkPlay) streamer from
 and keys. The WiiM signs in to Qobuz and streams the music itself. No audio
 goes through the computer that runs cliamp, and no Qobuz app key is needed.
 
-Status: early development; there is no release yet. See
-[docs/design.md](docs/design.md).
+Status: early development. See [docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -57,9 +56,11 @@ For radio and other HTTP streams, `alt+w` sends the cliamp queue to the WiiM.
 
 ## Setup
 
-1. Find the device's UPnP address, for example `192.0.2.10:49152`.
-2. Add it to `allowed_private_addresses` under `[plugins]` in `config.toml`.
-3. Run `cliamp setup plugins.wiim` and enter the address.
+1. Install the plugin: `cliamp plugins install espentrydal/cliamp-plugin-wiim`.
+   The repository root holds the built `wiim.wasm`.
+2. Find the device's UPnP address, for example `192.0.2.10:49152`.
+3. Add it to `allowed_private_addresses` under `[plugins]` in `config.toml`.
+4. Run `cliamp setup plugins.wiim` and enter the address.
 
 ## Limits
 

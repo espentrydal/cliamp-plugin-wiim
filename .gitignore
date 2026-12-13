@@ -1,5 +1,7 @@
 # Build output
 *.wasm
+# The installer downloads <id>.wasm from the repository root
+!/wiim.wasm
 /dist/
 # Local notes and device captures stay out of the public repo
 /local/
