@@ -89,8 +89,10 @@ that track. Without DIDL metadata, the device shows the title and artist as
 4. D6-b, search Qobuz through the device. Done (section 6).
 5. A1, the WiiM provider (section 7). Done and tested; it replaces the
    plugin's own search screen and the `alt+f` key.
-6. M4, more native services, each after a capture and a test on hardware.
-7. M5, release `wiim.wasm` and open a PR to the community plugin list.
+6. Library (0.5.0): WiiM playlists, Most played, albums by plays, album
+   queueing from search; Last.fm removed. Done and tested.
+7. M4, more native services, each after a capture and a test on hardware.
+8. M5, release `wiim.wasm` and open a PR to the community plugin list.
 
 ## 6. Browsing through the device (D6-b)
 
@@ -125,7 +127,8 @@ The plugin registers a cliamp provider. cliamp browses, queues and keeps the
 clock; the device plays.
 
 1. `provider.search` and `provider.album_tracks` run a device lookup
-   (section 6). `provider.albums` lists the albums of the last search.
+   (section 6). Search results list each album once (editions with the same
+   title and artist once) as cliamp album entries, then the tracks.
 2. `provider.resolve` starts the track on the device, waits until the device
    plays it, reads the length from `GetPositionInfo`, and returns a silent
    8 kHz 8-bit WAV that is 6 seconds longer than the track. The plugin
@@ -138,8 +141,21 @@ clock; the device plays.
    pauses the device.
 5. The sync timer also compares the clocks and moves cliamp when they differ
    by more than 2 seconds.
-6. Last.fm tracks have IDs of the form `lf:<artist>\t<title>`. Resolve
-   matches them through a device search and plays the match on its own.
+6. The library (`library.go`) is one JSON value in cliamp's plugin store:
+   WiiM playlists, play counts per track and album, known tracks, and the
+   track lists of the last 150 albums. Play counts come from the
+   `track.scrobble` event (more than half the track played).
+7. `provider.playlists` lists **Most played** (read-only) and the user's
+   playlists. `provider.add`, `create`, `remove`, `rename`, `delete` and
+   `save` edit them. `provider.albums` lists the albums by plays or by the
+   last play.
+8. When a track from the last search starts and it is the last track in
+   cliamp's queue (Enter in the search results), the plugin adds the rest of
+   its album with `queue.add`: the tracks after it, then the ones before it.
+   The device gets the whole run at once.
+9. MusicBrainz was tested as an interrupt-free search source (D12-d) and
+   dropped: on 2026-12-13 it refused 9 of 15 searches with HTTP 503. Deezer's
+   API terms forbid local copies and use with another brand.
 
 Found in testing:
 

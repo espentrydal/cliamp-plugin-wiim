@@ -106,7 +106,10 @@ func TestDeviceSearch(t *testing.T) {
 	if len(found) == 0 {
 		t.Fatal("no results")
 	}
-	t.Logf("%d results, first %+v", len(found), found[0])
+	t.Logf("%d results", len(found))
+	for _, r := range found[:min(len(found), 8)] {
+		t.Logf("  %s | %s | %s | %s (%s)", r.ID, r.Artist, r.Title, r.Album, r.AlbumID)
+	}
 	if found[0].ID == "" || found[0].Title == "" || found[0].AlbumID == "" {
 		t.Errorf("incomplete result %+v", found[0])
 	}

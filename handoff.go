@@ -36,7 +36,7 @@ func classify(path string) (Kind, string) {
 	for _, prefix := range []string{"plugin://qobuz/", "qobuz://track/", providerPath} {
 		if rest, ok := strings.CutPrefix(path, prefix); ok {
 			id, err := url.PathUnescape(rest)
-			if err != nil || id == "" || strings.HasPrefix(id, lastfmPrefix) {
+			if err != nil || id == "" || (prefix == providerPath && isAlbumID(id)) {
 				return Unsupported, ""
 			}
 			return Qobuz, id

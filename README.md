@@ -11,21 +11,34 @@ Status: early development; there is no release yet. See
 ## How it works
 
 The plugin is a cliamp provider called **WiiM**. Pick it like any other
-provider:
+provider, and use cliamp's usual keys.
 
 1. Press Ctrl+F to search Qobuz. The WiiM runs the search with its own Qobuz
-   sign-in, and the results appear in cliamp.
-2. Press `N` and open **By Album** to browse the albums of the last search.
-3. Play, pause, seek, skip and queue tracks with cliamp's usual keys.
+   sign-in. The results list albums first, then tracks.
+2. Build a playlist first, then play it:
+   - Press `p` on a track to add it to a WiiM playlist, or pick
+     **+ New Playlist...** to make one. Press Ctrl+R in the provider pane to
+     see a new playlist.
+   - Or press `a` to append tracks to the queue. With `keep_search_open = true`
+     in `config.toml`, the results stay open. When nothing plays, the first
+     `a` starts playback. Press `w` to save the queue as a cliamp playlist.
+3. Open a playlist and press Enter on a track. It plays, and the rest of the
+   list follows.
+4. **Most played** is a playlist of the tracks you played most. A track
+   counts when you leave it after more than half its length.
+5. Press `N` and open **By Album** for your albums, sorted by plays or by the
+   last play (`s` changes the sort).
+6. Press Enter on a search track to play it on its own: the plugin queues the
+   rest of its album after it, in album order, with the tracks before it
+   last.
 
 cliamp plays a silent stream with the length of each track, so it keeps the
 clock, the progress bar and the queue. The plugin repeats every change on the
 WiiM through UPnP, and moves cliamp on when the WiiM reaches the end of a
 track. Stopping or quitting cliamp pauses the WiiM.
 
-Optional: with a Last.fm user and API key in the setup, the provider shows a
-**Recently played** list from your Last.fm history. The plugin finds each
-track on Qobuz through the WiiM search when you play it.
+The plugin keeps its playlists, play counts and album track lists in cliamp's
+plugin store, on the computer.
 
 For radio and other HTTP streams, `alt+w` sends the cliamp queue to the WiiM.
 
@@ -43,9 +56,12 @@ For radio and other HTTP streams, `alt+w` sends the cliamp queue to the WiiM.
 
 ## Limits
 
-- A search or an album lookup runs on the device as a queue. The plugin mutes
-  the device and puts back what played before, but the music stops for a few
-  seconds.
+- A search, or the first look at an album, runs on the device as a queue. The
+  plugin mutes the device and puts back what played before, but the music
+  stops for a few seconds. Build the playlist before you play it. An album
+  that the plugin has seen before opens without a lookup.
+- Starting a search track with `a` when nothing plays also queues its album:
+  the plugin cannot tell it from Enter.
 - Your Qobuz favourites and playlists are not available: the device does not
   expose them.
 - The WiiM presets cannot be listed: the device does not expose their tracks.
@@ -54,4 +70,4 @@ For radio and other HTTP streams, `alt+w` sends the cliamp queue to the WiiM.
 
 | Device | Firmware | Result |
 |---|---|---|
-| WiiM Mini | 4.6.833047 | Search, albums, play, pause, seek, next, end of track, stop, quit and HTTP streams work |
+| WiiM Mini | 4.6.833047 | Search, albums, playlists, most played, album queueing, play, pause, seek, next, end of track, stop, quit and HTTP streams work |

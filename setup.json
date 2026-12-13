@@ -4,17 +4,11 @@
     "The device IP address and UPnP port, for example 192.0.2.10:49152",
     "The same IP:port in allowed_private_addresses under [plugins] in config.toml"
   ],
-  "next": "Open the WiiM provider (cliamp --provider wiim) and press Ctrl+F to search.",
+  "next": "Open the WiiM provider (cliamp --provider wiim). Press Ctrl+F to search, and p to add a track to a WiiM playlist.",
   "fields": {
     "address": {
       "required": true,
       "help": "IP:port of the device's UPnP server. Port 49152 is common."
-    },
-    "lastfm_user": {
-      "help": "Optional. Adds a Recently played list from your Last.fm history."
-    },
-    "lastfm_key": {
-      "help": "Optional. A free key from https://www.last.fm/api/account/create"
     }
   }
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,12 +15,15 @@ const (
 	syncTimer = "sync"
 	maxLead   = 15 // seconds; a larger device position is not a start-up delay
 	maxDrift  = 2  // seconds between the clocks before cliamp is moved
+
+	libraryKey      = "library"
+	maxSearchAlbums = 6
 )
 
 var (
 	mirror Mirror
-	// albums holds the albums of the last search, for the album browser.
-	albums []Result
+	// lib is the plugin's stored state; see library.
+	lib *Library
 	// following is the track that the plugin moved cliamp to after the
 	// device moved on by itself; its resolve must not restart the device.
 	following string
@@ -31,27 +35,6 @@ var (
 )
 
 type item = map[string]any
-
-func trackItems(rs []Result) []item {
-	out := make([]item, len(rs))
-	for i, r := range rs {
-		out[i] = item{"id": r.ID, "title": r.Title, "artist": r.Artist, "album": r.Album}
-	}
-	return out
-}
-
-// albumsOf lists each album of the results once, in result order.
-func albumsOf(rs []Result) []Result {
-	seen := map[string]bool{}
-	var out []Result
-	for _, r := range rs {
-		if r.AlbumID != "" && !seen[r.AlbumID] {
-			seen[r.AlbumID] = true
-			out = append(out, r)
-		}
-	}
-	return out
-}
 
 // resumePoint describes what the device plays for cliamp, so a lookup can
 // put it back.
@@ -80,34 +63,58 @@ func seekPlayerTo(pos float64) {
 
 // handleProvider serves the provider methods and the playback events.
 func handleProvider(method string, params json.RawMessage) (any, bool, error) {
+	var p struct {
+		ID     string          `json:"id"`
+		Name   string          `json:"name"`
+		Query  string          `json:"query"`
+		Index  int             `json:"index"`
+		Offset int             `json:"offset"`
+		Sort   string          `json:"sort"`
+		Track  json.RawMessage `json:"track"`
+		Tracks json.RawMessage `json:"tracks"`
+	}
+	if strings.HasPrefix(method, "provider.") {
+		_ = json.Unmarshal(params, &p)
+	}
+	l := library()
 	switch method {
 	case "provider.playlists":
-		if user, key := lastfmConfig(); user != "" && key != "" {
-			return []item{{"id": lastfmPlaylist, "name": "Recently played (Last.fm)"}}, true, nil
-		}
-		return []item{}, true, nil
-	case "provider.tracks":
-		var p struct {
-			ID string `json:"id"`
-		}
-		_ = json.Unmarshal(params, &p)
-		if p.ID != lastfmPlaylist {
-			return []item{}, true, nil
-		}
-		played, err := recentTracks()
-		if err != nil {
-			return nil, true, err
-		}
-		out := make([]item, len(played))
-		for i, t := range played {
-			out[i] = item{"id": lastfmID(t), "title": t.Title, "artist": t.Artist, "album": t.Album}
+		out := []item{{"id": mostPlayedID, "name": mostPlayed, "trackCount": len(l.MostPlayed())}}
+		for _, pl := range l.Playlists {
+			out = append(out, item{"id": pl.ID, "name": pl.Name, "trackCount": len(pl.Tracks)})
 		}
 		return out, true, nil
-	case "provider.search":
-		var p struct {
-			Query string `json:"query"`
+	case "provider.tracks":
+		es, err := l.Tracks(p.ID)
+		return entryItems(es), true, err
+	case "provider.create":
+		id, err := l.Create(p.Name)
+		return id, true, changed(err)
+	case "provider.add":
+		e, err := trackEntry(p.Track)
+		if err == nil {
+			err = l.Add(p.ID, e)
 		}
-		_ = json.Unmarshal(params, &p)
+		return nil, true, changed(err)
+	case "provider.save":
+		var raws []json.RawMessage
+		_ = json.Unmarshal(p.Tracks, &raws)
+		es := make([]Entry, 0, len(raws))
+		for _, raw := range raws {
+			e, err := trackEntry(raw)
+			if err != nil {
+				return nil, true, err
+			}
+			es = append(es, e)
+		}
+		return nil, true, changed(l.Save(p.ID, es))
+	case "provider.remove":
+		return nil, true, changed(l.Remove(p.ID, p.Index))
+	case "provider.rename":
+		return nil, true, changed(l.Rename(p.ID, p.Name))
+	case "provider.delete":
+		return nil, true, changed(l.Delete(p.ID))
+	case "provider.search":
 		q := strings.TrimSpace(p.Query)
 		if q == "" {
 			return []item{}, true, nil
@@ -116,32 +123,25 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 		if err != nil {
 			return nil, true, err
 		}
-		albums = albumsOf(found)
-		return trackItems(found), true, nil
+		l.SetSearch(found)
+		saveLibrary()
+		return searchItems(found), true, nil
 	case "provider.albums":
-		out := make([]item, len(albums))
-		for i, a := range albums {
-			out[i] = item{"ID": a.AlbumID, "Name": a.Album, "Artist": a.Artist}
+		out := []item{}
+		if p.Offset > 0 {
+			return out, true, nil
+		}
+		for _, a := range l.TopAlbums(p.Sort == "recent") {
+			out = append(out, item{"ID": a.ID, "Name": a.Title, "Artist": a.Artist})
 		}
 		return out, true, nil
 	case "provider.album_tracks":
-		var p struct {
-			ID string `json:"id"`
-		}
-		_ = json.Unmarshal(params, &p)
 		if p.ID == "" {
 			return nil, true, errors.New("wiim: missing album id")
 		}
-		found, err := device().Lookup(albumQueue, albumContext(p.ID), resumePoint())
-		if err != nil {
-			return nil, true, err
-		}
-		return trackItems(found), true, nil
+		es, err := albumTracks(p.ID, resumePoint())
+		return entryItems(es), true, err
 	case "provider.resolve":
-		var p struct {
-			ID string `json:"id"`
-		}
-		_ = json.Unmarshal(params, &p)
 		if p.ID == "" {
 			return nil, true, errors.New("wiim: missing track id")
 		}
@@ -151,14 +151,22 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 		}
 		return item{"stream": streamToken(secs, p.ID), "size": silenceSize(secs)}, true, nil
 	case "provider.read":
-		var p struct {
+		var r struct {
 			Stream string `json:"stream"`
 			Offset int64  `json:"offset"`
 			Limit  int64  `json:"limit"`
 		}
-		_ = json.Unmarshal(params, &p)
-		return silence(tokenSize(p.Stream), p.Offset, p.Limit), true, nil
+		_ = json.Unmarshal(params, &r)
+		return silence(tokenSize(r.Stream), r.Offset, r.Limit), true, nil
 	case "provider.close":
+		return nil, true, nil
+	case "track.scrobble":
+		var t Track
+		_ = json.Unmarshal(params, &t)
+		if id, ok := providerID(t.Path); ok && !isAlbumID(id) {
+			l.Played(Entry{ID: id, Title: t.Title, Artist: t.Artist, Album: t.Album}, time.Now().Unix())
+			saveLibrary()
+		}
 		return nil, true, nil
 	case "track.change":
 		var t Track
@@ -166,22 +174,22 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 		onTrackChange(t)
 		return nil, true, nil
 	case "playback.state":
-		var p struct {
+		var s struct {
 			Status string `json:"status"`
 			Path   string `json:"path"`
 		}
-		_ = json.Unmarshal(params, &p)
-		onPlaybackState(p.Status, p.Path)
+		_ = json.Unmarshal(params, &s)
+		onPlaybackState(s.Status, s.Path)
 		return nil, true, nil
 	case "player.seek":
-		var p struct {
+		var s struct {
 			Position float64 `json:"position"`
 		}
-		_ = json.Unmarshal(params, &p)
+		_ = json.Unmarshal(params, &s)
 		if skipSeek {
 			skipSeek = false
 		} else if mirror.Active() {
-			if err := device().Seek(p.Position); err != nil {
+			if err := device().Seek(s.Position); err != nil {
 				message("wiim: seek: " + err.Error())
 			}
 		}
@@ -196,13 +204,89 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 	return nil, false, nil
 }
 
+// library loads the plugin's stored state on first use. The host may start
+// a new instance after a timeout, so the store is the source of truth.
+func library() *Library {
+	if lib == nil {
+		lib = &Library{}
+		if err := cliamp.Call("store.get", map[string]any{"key": libraryKey}, lib); err != nil || lib == nil {
+			lib = &Library{}
+		}
+		lib.init()
+	}
+	return lib
+}
+
+func saveLibrary() {
+	if err := cliamp.Call("store.set", map[string]any{"key": libraryKey, "value": lib}, nil); err != nil {
+		message("wiim: cannot save the library: " + err.Error())
+	}
+}
+
+// changed saves the library after a successful playlist edit.
+func changed(err error) error {
+	if err == nil {
+		saveLibrary()
+	}
+	return err
+}
+
+// trackEntry reads a WiiM track that cliamp passes to a playlist method.
+func trackEntry(raw json.RawMessage) (Entry, error) {
+	var t struct{ Path, Title, Artist, Album string }
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return Entry{}, err
+	}
+	id, ok := providerID(t.Path)
+	if !ok || isAlbumID(id) {
+		return Entry{}, fmt.Errorf("wiim: %q is not a WiiM track", t.Title)
+	}
+	return Entry{ID: id, Title: t.Title, Artist: t.Artist, Album: t.Album}, nil
+}
+
+func entryItems(es []Entry) []item {
+	out := make([]item, len(es))
+	for i, e := range es {
+		out[i] = item{"id": e.ID, "title": e.Title, "artist": e.Artist, "album": e.Album}
+	}
+	return out
+}
+
+// searchItems lists the albums of the results first, as cliamp's album
+// entries, then the tracks.
+func searchItems(found []Result) []item {
+	var out []item
+	for _, a := range searchAlbums(found, maxSearchAlbums) {
+		out = append(out, item{"id": albumPrefix + a.AlbumID, "title": a.Album, "artist": a.Artist, "album": a.Album,
+			"meta": map[string]string{"kind": "album", "albumID": a.AlbumID}})
+	}
+	for _, r := range found {
+		out = append(out, item{"id": r.ID, "title": r.Title, "artist": r.Artist, "album": r.Album})
+	}
+	return out
+}
+
+// albumTracks returns an album's tracks, from the library when it knows the
+// album, or else from a device lookup.
+func albumTracks(albumID string, r *Resume) ([]Entry, error) {
+	l := library()
+	if es, ok := l.Album(albumID); ok {
+		return es, nil
+	}
+	found, err := device().Lookup(albumQueue, albumContext(albumID), r)
+	if err != nil {
+		return nil, err
+	}
+	l.SetAlbum(albumID, found)
+	saveLibrary()
+	es, _ := l.Album(albumID)
+	return es, nil
+}
+
 // startOnDevice makes the device play a WiiM track that cliamp is about to
 // start, and returns the length of the silent stream for it.
 func startOnDevice(id string) (int, error) {
 	d := device()
-	if artist, title, ok := parseLastfmID(id); ok {
-		return startByName(d, artist, title)
-	}
 	followed := following == id
 	following, advanced = "", false
 	index, replace := mirror.OnTrack(id)
@@ -239,64 +323,6 @@ func trackLength(d Device, id string) int {
 	return fallbackSecs
 }
 
-// startByName finds a track known by name through the device search and
-// plays the best match on its own: the next name is matched when cliamp
-// starts it.
-func startByName(d Device, artist, title string) (int, error) {
-	following, advanced = "", false
-	found, err := d.Lookup(searchQueue, searchContext(artist+" "+title), nil)
-	if err != nil {
-		return 0, err
-	}
-	r, ok := bestMatch(found, artist, title)
-	if !ok {
-		return 0, fmt.Errorf("wiim: %s - %s not found on Qobuz", artist, title)
-	}
-	t := r.Track()
-	t.Path = providerPath + r.ID
-	run := Run{Kind: Qobuz, Tracks: []Track{t}, Values: []string{r.ID}}
-	stopFollowing()
-	if err := d.PlayQobuz(run); err != nil {
-		return 0, err
-	}
-	mirror = Mirror{Run: run, IDs: run.Values}
-	if err := cliamp.Call("timer.every", map[string]any{"id": syncTimer, "seconds": 1}, nil); err != nil {
-		return 0, err
-	}
-	return trackLength(d, r.ID), nil
-}
-
-// lastfmConfig returns the Last.fm user and API key, when both are set.
-func lastfmConfig() (user, key string) {
-	var cfg map[string]string
-	_ = cliamp.Call("config", map[string]any{}, &cfg)
-	_ = cliamp.Call("credentials.get", map[string]any{"key": "lastfm_key"}, &key)
-	return strings.TrimSpace(cfg["lastfm_user"]), strings.TrimSpace(key)
-}
-
-// recentTracks reads the user's recently played tracks from Last.fm.
-func recentTracks() ([]Played, error) {
-	user, key := lastfmConfig()
-	if user == "" || key == "" {
-		return nil, errors.New("wiim: set lastfm_user and lastfm_key with cliamp setup plugins.wiim")
-	}
-	var r struct {
-		Status int    `json:"status"`
-		Body   string `json:"body"`
-	}
-	if err := cliamp.Call("http.get", map[string]any{"url": recentURL(user, key)}, &r); err != nil {
-		return nil, err
-	}
-	played, msg := parseRecent([]byte(r.Body))
-	if r.Status != 200 || msg != "" {
-		if msg == "" {
-			msg = fmt.Sprintf("HTTP %d", r.Status)
-		}
-		return nil, errors.New("wiim: Last.fm: " + msg)
-	}
-	return played, nil
-}
-
 // startMirror sends the run of WiiM tracks from id on to the device.
 func startMirror(d Device, id string) error {
 	var tracks []Track
@@ -316,6 +342,16 @@ func startMirror(d Device, id string) error {
 	if start < 0 {
 		tracks, start = []Track{{Path: providerPath + id}}, 0
 	}
+	// A search result that starts on its own brings the rest of its album.
+	if start == len(tracks)-1 && library().TakeSearch(id) {
+		saveLibrary()
+		for _, e := range albumRest(id) {
+			t := Track{Path: providerPath + url.PathEscape(e.ID), Title: e.Title, Artist: e.Artist, Album: e.Album}
+			_ = cliamp.Call("queue.add", map[string]any{"track": map[string]any{
+				"path": t.Path, "title": t.Title, "artist": t.Artist, "album": t.Album, "stream": true}}, nil)
+			tracks = append(tracks, t)
+		}
+	}
 	r, err := plan(tracks, start)
 	if err != nil {
 		return err
@@ -326,6 +362,22 @@ func startMirror(d Device, id string) error {
 	}
 	mirror = Mirror{Run: r, IDs: r.Values}
 	return cliamp.Call("timer.every", map[string]any{"id": syncTimer, "seconds": 1}, nil)
+}
+
+// albumRest returns the tracks of id's album that follow it, then the ones
+// before it. The lookup of an unknown album takes the device over, which is
+// fine: it is about to play this album anyway.
+func albumRest(id string) []Entry {
+	e, _ := library().Entry(id)
+	if e.AlbumID == "" {
+		return nil
+	}
+	album, err := albumTracks(e.AlbumID, nil)
+	if err != nil {
+		message("wiim: cannot read the album: " + err.Error())
+		return nil
+	}
+	return AlbumRest(album, id)
 }
 
 // onTrackChange lines cliamp's clock up with the device, or releases the
