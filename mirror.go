@@ -3,7 +3,10 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"html"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -260,3 +263,38 @@ const (
 	lookupTries = 8
 	resumeLag   = 1 // seconds the device needs to start again after a seek
 )
+
+// Format is the audio format that the device reports for its track. Zero
+// fields are unknown. The values are the device's own: rate_hz, format_s and
+// bitrate from the track metadata of GetInfoEx.
+type Format struct {
+	Rate, Bits, Kbps int
+}
+
+var formatField = regexp.MustCompile(`<song:(rate_hz|format_s|bitrate)>\s*(\d+)\s*<`)
+
+// parseFormat reads the format fields from GetInfoEx track metadata.
+func parseFormat(meta string) Format {
+	var f Format
+	for _, m := range formatField.FindAllStringSubmatch(html.UnescapeString(meta), -1) {
+		n, _ := strconv.Atoi(m[2])
+		switch m[1] {
+		case "rate_hz":
+			f.Rate = n
+		case "format_s":
+			f.Bits = n
+		case "bitrate":
+			f.Kbps = n
+		}
+	}
+	return f
+}
+
+// Format asks the device for the format of the track it plays.
+func (d Device) Format() (Format, error) {
+	r, err := d.Call(avTransport, "GetInfoEx", instance)
+	if err != nil {
+		return Format{}, err
+	}
+	return parseFormat(r["TrackMetaData"]), nil
+}

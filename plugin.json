@@ -2,7 +2,7 @@
   "abi": 1,
   "id": "wiim",
   "name": "WiiM",
-  "version": "0.5.0",
+  "version": "0.5.2",
   "description": "Control a WiiM or LinkPlay streamer from cliamp.",
   "permissions": [
     "http",

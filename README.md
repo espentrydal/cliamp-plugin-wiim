@@ -21,14 +21,16 @@ provider, and use cliamp's usual keys.
      see a new playlist.
    - Or press `a` to append tracks to the queue. With `keep_search_open = true`
      in `config.toml`, the results stay open. When nothing plays, the first
-     `a` starts playback. Press `w` to save the queue as a cliamp playlist.
+     `a` starts playback. To keep the queue as a cliamp playlist, press `p`
+     to open the playlist manager, then `w`.
 3. Open a playlist and press Enter on a track. It plays, and the rest of the
    list follows.
 4. **Most played** is a playlist of the tracks you played most. A track
    counts when you leave it after more than half its length.
-5. Press `N` and open **By Album** for your albums, sorted by plays or by the
+5. **Last queue** holds the WiiM tracks of the queue when cliamp last quit.
+6. Press `N` and open **By Album** for your albums, sorted by plays or by the
    last play (`s` changes the sort).
-6. Press Enter on a search track to play it on its own: the plugin queues the
+7. Press Enter on a search track to play it on its own: the plugin queues the
    rest of its album after it, in album order, with the tracks before it
    last.
 
@@ -36,6 +38,11 @@ cliamp plays a silent stream with the length of each track, so it keeps the
 clock, the progress bar and the queue. The plugin repeats every change on the
 WiiM through UPnP, and moves cliamp on when the WiiM reaches the end of a
 track. Stopping or quitting cliamp pauses the WiiM.
+
+The now-playing line shows the format that the WiiM reports for the track,
+for example `96 kHz · 3189 kbps`, in place of the format of the
+silent stream. This needs a cliamp with `player.set_stream_format`; an older
+cliamp shows the silent stream's format.
 
 The plugin keeps its playlists, play counts and album track lists in cliamp's
 plugin store, on the computer.

@@ -88,3 +88,18 @@ func TestRelTime(t *testing.T) {
 		}
 	}
 }
+
+func TestParseFormat(t *testing.T) {
+	meta := `&lt;DIDL-Lite&gt;&lt;item&gt;&lt;song:actualQuality&gt;7&lt;/song:actualQuality&gt;` +
+		`&lt;song:bitrate&gt;1499&lt;/song:bitrate&gt;&lt;song:format_s&gt;24&lt;/song:format_s&gt;` +
+		`&lt;song:rate_hz&gt;48000&lt;/song:rate_hz&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;`
+	if got := parseFormat(meta); got != (Format{Rate: 48000, Bits: 24, Kbps: 1499}) {
+		t.Errorf("escaped: %+v", got)
+	}
+	if got := parseFormat(`<song:rate_hz>44100</song:rate_hz><song:format_s></song:format_s>`); got != (Format{Rate: 44100}) {
+		t.Errorf("plain: %+v", got)
+	}
+	if got := parseFormat(""); got != (Format{}) {
+		t.Errorf("empty: %+v", got)
+	}
+}

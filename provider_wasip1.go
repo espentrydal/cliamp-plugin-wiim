@@ -32,6 +32,9 @@ var (
 	advanced bool
 	// skipSeek drops the player.seek event of the plugin's own clock fix.
 	skipSeek bool
+	// formatFor is the device track whose format cliamp shows. cliamp
+	// clears the format when a track starts, so a new track sends it again.
+	formatFor string
 )
 
 type item = map[string]any
@@ -80,6 +83,9 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 	switch method {
 	case "provider.playlists":
 		out := []item{{"id": mostPlayedID, "name": mostPlayed, "trackCount": len(l.MostPlayed())}}
+		if len(l.LastQueue) > 0 {
+			out = append(out, item{"id": lastQueueID, "name": lastQueue, "trackCount": len(l.LastQueue)})
+		}
 		for _, pl := range l.Playlists {
 			out = append(out, item{"id": pl.ID, "name": pl.Name, "trackCount": len(pl.Tracks)})
 		}
@@ -195,6 +201,9 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 		}
 		return nil, true, nil
 	case "playback.stop", "app.quit":
+		if method == "app.quit" {
+			saveLastQueue()
+		}
 		if mirror.Active() {
 			_ = device().Pause()
 			endMirror()
@@ -220,6 +229,24 @@ func library() *Library {
 func saveLibrary() {
 	if err := cliamp.Call("store.set", map[string]any{"key": libraryKey, "value": lib}, nil); err != nil {
 		message("wiim: cannot save the library: " + err.Error())
+	}
+}
+
+// saveLastQueue keeps the WiiM tracks of cliamp's queue for the next run.
+func saveLastQueue() {
+	var tracks []Track
+	if cliamp.Call("queue.list", map[string]any{}, &tracks) != nil {
+		return
+	}
+	var es []Entry
+	for _, t := range tracks {
+		if id, ok := providerID(t.Path); ok && !isAlbumID(id) {
+			es = append(es, Entry{ID: id, Title: t.Title, Artist: t.Artist, Album: t.Album})
+		}
+	}
+	if len(es) > 0 {
+		library().SetLastQueue(es)
+		saveLibrary()
 	}
 }
 
@@ -383,6 +410,7 @@ func albumRest(id string) []Entry {
 // onTrackChange lines cliamp's clock up with the device, or releases the
 // device when cliamp moves to a track that is not a WiiM track.
 func onTrackChange(t Track) {
+	formatFor = ""
 	if _, ok := providerID(t.Path); !ok {
 		if mirror.Active() {
 			_ = device().Pause()
@@ -399,6 +427,20 @@ func onTrackChange(t Track) {
 	if _, pos, _, err := d.Where(); err == nil && pos > 1.5 && pos < maxLead {
 		seekPlayerTo(pos)
 	}
+}
+
+// showFormat shows in cliamp the format that the device plays. A cliamp
+// without player.set_stream_format refuses the call; the plugin then keeps
+// quiet until the next track.
+func showFormat(d Device, id string) {
+	f, err := d.Format()
+	if err != nil {
+		return
+	}
+	formatFor = id
+	// The device's bit depth (format_s) is not the source's: it reported 24
+	// and later 32 for the same Qobuz track, so the plugin leaves it out.
+	_ = cliamp.Call("player.set_stream_format", map[string]any{"sample_rate": f.Rate, "bitrate": f.Kbps}, nil)
 }
 
 func endMirror() {
@@ -466,6 +508,9 @@ func syncDevice() {
 			_ = cliamp.Call("player.next", map[string]any{}, nil)
 		}
 		return
+	}
+	if state == "PLAYING" && id == mirror.IDs[mirror.Pos] && id != formatFor {
+		showFormat(d, id)
 	}
 	if state == "PLAYING" && id == mirror.IDs[mirror.Pos] && pos > 0 {
 		if c := playerClock(); c-pos > maxDrift || pos-c > maxDrift {

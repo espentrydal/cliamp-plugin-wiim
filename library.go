@@ -43,6 +43,8 @@ const (
 	albumPrefix  = "album/" // provider ID prefix of an album entry in search results
 	mostPlayedID = "most-played"
 	mostPlayed   = "Most played"
+	lastQueueID  = "last-queue"
+	lastQueue    = "Last queue"
 	maxKnown     = 1500 // tracks kept for lookups, besides those in use
 	maxAlbums    = 150  // album track lists kept
 	maxPlays     = 1000 // tracks with a play count
@@ -67,7 +69,7 @@ func searchAlbums(rs []Result, n int) []Result {
 
 func isAlbumID(id string) bool { return strings.HasPrefix(id, albumPrefix) }
 
-var errReadOnly = errors.New("wiim: Most played fills itself from what you play")
+var errReadOnly = errors.New("wiim: Most played and Last queue fill themselves")
 
 // Library is the plugin's stored state.
 type Library struct {
@@ -82,7 +84,9 @@ type Library struct {
 	// Search holds the track IDs of the last search that have not started
 	// yet. Starting one of them on its own queues the rest of its album.
 	Search []string `json:"search"`
-	NextID int      `json:"next_id"`
+	// LastQueue holds the WiiM tracks of cliamp's queue when it last quit.
+	LastQueue []Entry `json:"last_queue"`
+	NextID    int     `json:"next_id"`
 }
 
 func (l *Library) init() {
@@ -277,8 +281,23 @@ func (l *Library) prune() {
 	}
 }
 
+// SetLastQueue keeps the WiiM tracks of the queue that cliamp had when it
+// quit. An empty queue keeps the one before, so a quit with nothing queued
+// does not lose it.
+func (l *Library) SetLastQueue(es []Entry) {
+	if len(es) == 0 {
+		return
+	}
+	for i, e := range es {
+		if known, ok := l.Entry(e.ID); ok {
+			es[i] = known
+		}
+	}
+	l.LastQueue = es
+}
+
 func (l *Library) playlist(id string) (*Playlist, error) {
-	if id == mostPlayedID {
+	if id == mostPlayedID || id == lastQueueID {
 		return nil, errReadOnly
 	}
 	for i := range l.Playlists {
@@ -361,8 +380,11 @@ func (l *Library) Delete(id string) error {
 
 // Tracks returns the tracks of a playlist, Most played included.
 func (l *Library) Tracks(id string) ([]Entry, error) {
-	if id == mostPlayedID {
+	switch id {
+	case mostPlayedID:
 		return l.MostPlayed(), nil
+	case lastQueueID:
+		return l.LastQueue, nil
 	}
 	p, err := l.playlist(id)
 	if err != nil {

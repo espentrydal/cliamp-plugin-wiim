@@ -140,6 +140,25 @@ func TestLibraryLimits(t *testing.T) {
 	}
 }
 
+func TestLastQueue(t *testing.T) {
+	var l Library
+	l.Learn([]Result{{ID: "a", Title: "A", AlbumID: "x"}})
+	l.SetLastQueue([]Entry{{ID: "a"}, {ID: "b", Title: "B"}})
+	got, err := l.Tracks(lastQueueID)
+	if err != nil || !reflect.DeepEqual(ids(got), []string{"a", "b"}) || got[0].AlbumID != "x" {
+		t.Fatalf("last queue = %+v %v", got, err)
+	}
+	l.SetLastQueue(nil)
+	if got, _ := l.Tracks(lastQueueID); len(got) != 2 {
+		t.Error("an empty queue replaced the last one")
+	}
+	for _, err := range []error{l.Add(lastQueueID, Entry{ID: "c"}), l.Delete(lastQueueID), l.Remove(lastQueueID, 0)} {
+		if err != errReadOnly {
+			t.Errorf("Last queue changed: %v", err)
+		}
+	}
+}
+
 func TestAlbumEntryNotPlayable(t *testing.T) {
 	if k, _ := classify(providerPath + "album%2F5099749522428"); k != Unsupported {
 		t.Error("an album entry must not join a Qobuz run")
