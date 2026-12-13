@@ -182,3 +182,39 @@ func TestSearchAlbums(t *testing.T) {
 		t.Errorf("searchAlbums = %+v", got)
 	}
 }
+
+func TestResumeFrom(t *testing.T) {
+	var l Library
+	if i, _, _ := l.ResumeFrom("", 0, false); i != -1 {
+		t.Fatalf("empty library restores %d", i)
+	}
+	l.LastQueue = []Entry{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
+	l.LastIndex = 1
+	l.Session = Session{Run: Run{Values: []string{"b", "c", "d"}}, RunPos: 0, Pos: 42}
+	for _, tt := range []struct {
+		name    string
+		dev     string
+		devPos  float64
+		playing bool
+		index   int
+		pos     float64
+		runPos  int
+	}{
+		{"no device", "", 0, false, 1, 42, -1},
+		{"paused where it quit", "b", 42, false, 1, 42, -1},
+		{"stopped at the quit track", "b", 0, false, 1, 42, -1},
+		{"played on", "c", 17, true, 2, 17, 1},
+		{"stopped further on", "d", 0, false, 3, 0, -1},
+		{"other music", "x", 9, true, 1, 42, -1},
+		{"a track before the quit", "a", 9, true, 1, 42, -1},
+	} {
+		i, pos, run := l.ResumeFrom(tt.dev, tt.devPos, tt.playing)
+		if i != tt.index || pos != tt.pos || run != tt.runPos {
+			t.Errorf("%s: got %d %v %d, want %d %v %d", tt.name, i, pos, run, tt.index, tt.pos, tt.runPos)
+		}
+	}
+	l.LastIndex = 9
+	if i, _, _ := l.ResumeFrom("", 0, false); i != 3 {
+		t.Errorf("index past the end: %d", i)
+	}
+}

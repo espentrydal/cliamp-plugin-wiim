@@ -37,6 +37,13 @@ func device() Device {
 	return Device{Address: strings.TrimSpace(cfg["address"]), Post: hostPost, Sleep: hostSleep}
 }
 
+// keepPlaying reports whether the device plays on when cliamp quits.
+func keepPlaying() bool {
+	var cfg map[string]string
+	_ = cliamp.Call("config", map[string]any{}, &cfg)
+	return strings.TrimSpace(cfg["on_quit"]) == "keep"
+}
+
 func message(text string) {
 	_ = cliamp.Call("ui.message", map[string]any{"text": text, "seconds": 4}, nil)
 }

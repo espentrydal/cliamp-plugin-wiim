@@ -86,7 +86,11 @@ type Library struct {
 	Search []string `json:"search"`
 	// LastQueue holds the WiiM tracks of cliamp's queue when it last quit.
 	LastQueue []Entry `json:"last_queue"`
-	NextID    int     `json:"next_id"`
+	// LastIndex is the track of LastQueue that played at the quit.
+	LastIndex int `json:"last_index"`
+	// Session is what the device held for cliamp at the quit.
+	Session Session `json:"session"`
+	NextID  int     `json:"next_id"`
 }
 
 func (l *Library) init() {
@@ -294,6 +298,61 @@ func (l *Library) SetLastQueue(es []Entry) {
 		}
 	}
 	l.LastQueue = es
+}
+
+// Session is where the device stood for cliamp when cliamp quit, so the next
+// start can go on from there.
+type Session struct {
+	Run    Run     `json:"run"`     // the run that the device holds
+	RunPos int     `json:"run_pos"` // the index in Run.Values that it played
+	Pos    float64 `json:"pos"`     // seconds into that track
+}
+
+// ResumeFrom decides where the next start goes on. dev is the track that the
+// device reports and devPos its position; playing tells whether it still
+// plays. It returns the index in LastQueue to restore from, the position in
+// that track, and the index in Session.Run that the device plays, or -1 when
+// cliamp must not follow the device. index is -1 when there is nothing to
+// restore.
+func (l *Library) ResumeFrom(dev string, devPos float64, playing bool) (index int, pos float64, runPos int) {
+	if len(l.LastQueue) == 0 {
+		return -1, 0, -1
+	}
+	s := l.Session
+	index, pos, runPos = min(max(l.LastIndex, 0), len(l.LastQueue)-1), s.Pos, -1
+	if dev == "" {
+		return index, pos, runPos
+	}
+	// The device went on through its run after the quit, so its track is
+	// at or after the one that played then.
+	for k := max(s.RunPos, 0); k < len(s.Run.Values); k++ {
+		if s.Run.Values[k] != dev {
+			continue
+		}
+		at := -1
+		if i := index + k - s.RunPos; i < len(l.LastQueue) && l.LastQueue[i].ID == dev {
+			at = i
+		} else {
+			for i := index; i < len(l.LastQueue); i++ {
+				if l.LastQueue[i].ID == dev {
+					at = i
+					break
+				}
+			}
+		}
+		if at < 0 {
+			break
+		}
+		index = at
+		if playing || devPos > 0 || k != s.RunPos {
+			pos = devPos
+		}
+		if playing {
+			runPos = k
+		}
+		break
+	}
+	return index, pos, runPos
 }
 
 func (l *Library) playlist(id string) (*Playlist, error) {

@@ -27,6 +27,11 @@ provider, and use cliamp's usual keys.
 4. **Most played** is a playlist of the tracks you played most. A track
    counts when you leave it after more than half its length.
 5. **Last queue** holds the WiiM tracks of the queue when cliamp last quit.
+   When cliamp starts with an empty queue, the plugin puts that queue back
+   from the track that played. If the WiiM still plays a track of it,
+   cliamp follows that track without restarting it. Otherwise the next play
+   goes on where you quit. This also works after a reboot and with
+   `cliamp --daemon`.
 6. Press `N` and open **By Album** for your albums, sorted by plays or by the
    last play (`s` changes the sort).
 7. Press Enter on a search track to play it on its own: the plugin queues the
@@ -36,7 +41,9 @@ provider, and use cliamp's usual keys.
 cliamp plays a silent stream with the length of each track, so it keeps the
 clock, the progress bar and the queue. The plugin repeats every change on the
 WiiM through UPnP, and moves cliamp on when the WiiM reaches the end of a
-track. Stopping or quitting cliamp pauses the WiiM.
+track. Stopping cliamp pauses the WiiM. Quitting pauses it too, unless you
+set `on_quit = "keep"` under `[plugins.wiim]`: the WiiM then plays on
+through the queue it holds, and the next start of cliamp follows it.
 
 The now-playing line shows the format that the WiiM reports for the track,
 for example `96 kHz · 3189 kbps`, in place of the format of the

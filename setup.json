@@ -9,6 +9,14 @@
     "address": {
       "required": true,
       "help": "IP:port of the device's UPnP server. Port 49152 is common."
+    },
+    "on_quit": {
+      "choices": [
+        "pause",
+        "keep"
+      ],
+      "default": "pause",
+      "help": "pause stops the music when cliamp quits. keep lets the WiiM play on; the next start follows it."
     }
   }
 }

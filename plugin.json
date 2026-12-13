@@ -2,7 +2,7 @@
   "abi": 1,
   "id": "wiim",
   "name": "WiiM",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Control a WiiM or LinkPlay streamer from cliamp.",
   "permissions": [
     "http",
@@ -34,6 +34,10 @@
     {
       "key": "address",
       "label": "Device UPnP address (IP:port)"
+    },
+    {
+      "key": "on_quit",
+      "label": "When cliamp quits"
     }
   ],
   "keys": {

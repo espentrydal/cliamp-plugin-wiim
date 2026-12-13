@@ -35,6 +35,12 @@ var (
 	// formatFor is the device track whose format cliamp shows. cliamp
 	// clears the format when a track starts, so a new track sends it again.
 	formatFor string
+	// resumeAt is the track and position where the restored queue goes on.
+	// The next start of that track moves the device there.
+	resumeAt struct {
+		ID  string
+		Pos float64
+	}
 )
 
 type item = map[string]any
@@ -205,9 +211,14 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 			saveLastQueue()
 		}
 		if mirror.Active() {
-			_ = device().Pause()
+			if method == "playback.stop" || !keepPlaying() {
+				_ = device().Pause()
+			}
 			endMirror()
 		}
+		return nil, true, nil
+	case "app.start":
+		restoreQueue()
 		return nil, true, nil
 	}
 	return nil, false, nil
@@ -232,22 +243,83 @@ func saveLibrary() {
 	}
 }
 
-// saveLastQueue keeps the WiiM tracks of cliamp's queue for the next run.
+// saveLastQueue keeps the WiiM tracks of cliamp's queue, the one that plays
+// and where the device stands, for the next run.
 func saveLastQueue() {
 	var tracks []Track
 	if cliamp.Call("queue.list", map[string]any{}, &tracks) != nil {
 		return
 	}
+	var q struct {
+		Index int `json:"index"`
+	}
+	_ = cliamp.Call("queue.get", map[string]any{}, &q)
 	var es []Entry
-	for _, t := range tracks {
+	current := 0
+	for i, t := range tracks {
 		if id, ok := providerID(t.Path); ok && !isAlbumID(id) {
+			if i <= q.Index {
+				current = len(es)
+			}
 			es = append(es, Entry{ID: id, Title: t.Title, Artist: t.Artist, Album: t.Album})
 		}
 	}
-	if len(es) > 0 {
-		library().SetLastQueue(es)
-		saveLibrary()
+	if len(es) == 0 {
+		return
 	}
+	l := library()
+	l.SetLastQueue(es)
+	l.LastIndex, l.Session = current, Session{}
+	if mirror.Active() {
+		// cliamp's player reports no position at app.quit, so the device's
+		// own position is the one to keep.
+		l.Session = Session{Run: mirror.Run, RunPos: mirror.Pos}
+		if id, pos, _, err := device().Where(); err == nil && id == mirror.IDs[mirror.Pos] {
+			l.Session.Pos = pos
+		}
+	}
+	saveLibrary()
+}
+
+// restoreQueue puts the last queue back when cliamp starts with an empty
+// queue. When the device still plays a track of it, cliamp follows that
+// track without restarting it. Otherwise the restored queue starts at the
+// track that played at the quit, and its next start goes on at the saved
+// position.
+func restoreQueue() {
+	l := library()
+	if len(l.LastQueue) == 0 {
+		return
+	}
+	var queued []Track
+	if cliamp.Call("queue.list", map[string]any{}, &queued) != nil || len(queued) > 0 {
+		return
+	}
+	d := device()
+	dev, devPos, playing := "", 0.0, false
+	if id, pos, _, err := d.Where(); err == nil {
+		dev, devPos = id, pos
+		if s, err := d.State(); err == nil {
+			playing = s == "PLAYING"
+		}
+	}
+	index, pos, runPos := l.ResumeFrom(dev, devPos, playing)
+	if index < 0 {
+		return
+	}
+	for _, e := range l.LastQueue[index:] {
+		_ = cliamp.Call("queue.add", map[string]any{"track": map[string]any{
+			"path": providerPath + url.PathEscape(e.ID), "title": e.Title, "artist": e.Artist, "album": e.Album, "stream": true}}, nil)
+	}
+	if runPos >= 0 {
+		mirror = Mirror{Run: l.Session.Run, IDs: l.Session.Run.Values, Pos: runPos}
+		following = dev
+		_ = cliamp.Call("queue.jump", map[string]any{"index": 0}, nil)
+		_ = cliamp.Call("timer.every", map[string]any{"id": syncTimer, "seconds": 1}, nil)
+		return
+	}
+	resumeAt.ID, resumeAt.Pos = l.LastQueue[index].ID, pos
+	message(fmt.Sprintf("wiim: restored the last queue; press play to go on at %d:%02d", int(pos)/60, int(pos)%60))
 }
 
 // changed saves the library after a successful playlist edit.
@@ -331,7 +403,12 @@ func startOnDevice(id string) (int, error) {
 		return 0, err
 	}
 	mirror.Paused = false
-	return trackLength(d, id), nil
+	secs := trackLength(d, id)
+	if resumeAt.ID == id && replace && resumeAt.Pos > 1 {
+		seekDevice(d, id, resumeAt.Pos)
+	}
+	resumeAt.ID, resumeAt.Pos = "", 0
+	return secs, nil
 }
 
 // trackLength waits until the device plays the track and returns the length
@@ -348,6 +425,20 @@ func trackLength(d Device, id string) int {
 		}
 	}
 	return fallbackSecs
+}
+
+// seekDevice moves the device to pos in track id. Just after a queue
+// starts, the device can drop a seek, so the plugin checks and tries again.
+func seekDevice(d Device, id string, pos float64) {
+	for range 4 {
+		if d.Seek(pos) == nil {
+			d.Sleep(700 * time.Millisecond)
+			if dev, at, _, err := d.Where(); err == nil && dev == id && at >= pos-2 {
+				return
+			}
+		}
+		d.Sleep(500 * time.Millisecond)
+	}
 }
 
 // startMirror sends the run of WiiM tracks from id on to the device.

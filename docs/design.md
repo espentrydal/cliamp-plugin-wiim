@@ -91,8 +91,13 @@ that track. Without DIDL metadata, the device shows the title and artist as
    plugin's own search screen and the `alt+f` key.
 6. Library (0.5.0): WiiM playlists, Most played, albums by plays, album
    queueing from search; Last.fm removed. Done and tested.
-7. M4, more native services, each after a capture and a test on hardware.
-8. M5, release `wiim.wasm` and open a PR to the community plugin list.
+7. Format display (0.5.2, cliamp PR #793) and Last queue. Done and tested.
+8. Resume (0.6.0): the queue comes back after a quit or a reboot, and
+   `on_quit = "keep"`. Done and tested: restore, resume at the stored
+   position, keep on `q` and on SIGHUP, and follow on start.
+9. M4, more native services, each after a capture and a test on hardware.
+10. M5, release `wiim.wasm` and open a PR to the community plugin list.
+    Done: v0.5.2 and cliamp PR #794.
 
 ## 6. Browsing through the device (D6-b)
 
@@ -153,7 +158,19 @@ clock; the device plays.
    cliamp's queue (Enter in the search results), the plugin adds the rest of
    its album with `queue.add`: the tracks after it, then the ones before it.
    The device gets the whole run at once.
-9. MusicBrainz was tested as an interrupt-free search source (D12-d) and
+9. At `app.quit` the plugin stores the queue's WiiM tracks, the track that
+   plays and the run the device holds with its position (`Session`). At
+   `app.start`, when cliamp's queue is empty, it adds the tracks from that
+   track on. If the device still plays a track of the stored run, the plugin
+   rebuilds the mirror from the stored run, marks the track as followed and
+   jumps cliamp to it, so the device is not restarted. Otherwise the next
+   start of the first restored track seeks the device to the stored
+   position. `on_quit = "keep"` skips the pause at `app.quit`. At
+   `app.quit` cliamp's player reports no position, so the plugin stores the
+   device's. A seek just after a queue starts can be dropped, so the resume
+   seek is checked and repeated. cliamp itself
+   restores no queue for a plugin provider.
+10. MusicBrainz was tested as an interrupt-free search source (D12-d) and
    dropped: on 2026-12-13 it refused 9 of 15 searches with HTTP 503. Deezer's
    API terms forbid local copies and use with another brand.
 
