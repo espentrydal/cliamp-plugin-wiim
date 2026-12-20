@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"html"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -118,8 +119,14 @@ func (m *Mirror) OnTrack(id string) (index int, replace bool) {
 	if m.Active() && m.Pos < len(m.IDs) && m.IDs[m.Pos] == id {
 		return 0, false
 	}
-	for i, v := range m.IDs {
-		if v == id && i > m.Pos {
+	for i := m.Pos + 1; i < len(m.IDs); i++ {
+		if m.IDs[i] == id {
+			m.Pos = i
+			return i + 1, false
+		}
+	}
+	for i := 0; i < m.Pos && i < len(m.IDs); i++ {
+		if m.IDs[i] == id {
 			m.Pos = i
 			return i + 1, false
 		}
@@ -127,14 +134,32 @@ func (m *Mirror) OnTrack(id string) (index int, replace bool) {
 	return 0, true
 }
 
-// OnDevice reports whether the device moved on to the next track of the run
-// by itself, so cliamp should follow with player.next.
-func (m *Mirror) OnDevice(id string) bool {
-	if !m.Active() || id == "" || m.Pos+1 >= len(m.IDs) || m.IDs[m.Pos+1] != id {
-		return false
+// volumeDelta converts a cliamp dB volume change into a bounded WiiM volume
+// step (0–100 scale), so a large jump in cliamp cannot blast the amplifier.
+func volumeDelta(deltaDB float64) int {
+	const (
+		unitsPerDB = 3
+		maxStep    = 15
+	)
+	step := int(math.Round(deltaDB * unitsPerDB))
+	return min(max(step, -maxStep), maxStep)
+}
+
+// OnDevice reports how many tracks ahead in the run the device moved by
+// itself (1 on a normal track change, >1 after a wake from sleep), or 0 when
+// it did not advance.
+func (m *Mirror) OnDevice(id string) int {
+	if !m.Active() || id == "" {
+		return 0
 	}
-	m.Pos++
-	return true
+	for i := m.Pos + 1; i < len(m.IDs); i++ {
+		if m.IDs[i] == id {
+			delta := i - m.Pos
+			m.Pos = i
+			return delta
+		}
+	}
+	return 0
 }
 
 // relTime formats a position for the AVTransport Seek action.

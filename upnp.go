@@ -61,9 +61,9 @@ func (d Device) Call(svc Service, action string, args ...Arg) (map[string]string
 		body   string
 		err    error
 	)
-	for attempt := range 4 {
+	for attempt := range 3 {
 		if attempt > 0 && d.Sleep != nil {
-			d.Sleep(time.Duration(attempt) * 300 * time.Millisecond)
+			d.Sleep(time.Duration(attempt) * 150 * time.Millisecond)
 		}
 		status, body, err = d.Post("http://"+d.Address+svc.Control, headers, envelope(svc, action, args))
 		if err == nil {

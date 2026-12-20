@@ -47,6 +47,29 @@ func run(d Device, cmd string, args []string) (string, error) {
 			return "", err
 		}
 		return strconv.Itoa(min(max(v, 0), 100)), d.SetVolume(v)
+	case "mute":
+		muted, err := d.Mute()
+		if err != nil {
+			return "", err
+		}
+		want := !muted
+		if len(args) > 0 {
+			switch strings.ToLower(args[0]) {
+			case "on", "1", "true":
+				want = true
+			case "off", "0", "false":
+				want = false
+			default:
+				return "", fmt.Errorf("wiim: mute expects on or off: %q", args[0])
+			}
+		}
+		if err := d.SetMute(want); err != nil {
+			return "", err
+		}
+		if want {
+			return "muted", nil
+		}
+		return "unmuted", nil
 	}
 	return "", fmt.Errorf("wiim: unknown command %q", cmd)
 }
@@ -63,16 +86,19 @@ func parseVolume(arg string, cur int) (int, error) {
 	return n, nil
 }
 
-func formatStatus(s Status) string {
-	state := map[string]string{
+func statusState(raw string) string {
+	if s, ok := map[string]string{
 		"PLAYING": "playing", "PAUSED_PLAYBACK": "paused", "STOPPED": "stopped",
 		"TRANSITIONING": "loading", "NO_MEDIA_PRESENT": "idle",
-	}[s.State]
-	if state == "" {
-		state = strings.ToLower(s.State)
+	}[raw]; ok {
+		return s
 	}
+	return strings.ToLower(raw)
+}
+
+func formatStatus(s Status) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s, volume %d", state, s.Volume)
+	fmt.Fprintf(&b, "%s, volume %d", statusState(s.State), s.Volume)
 	if s.Title != "" {
 		fmt.Fprintf(&b, "\n%s", s.Title)
 		if s.Artist != "" {
@@ -84,6 +110,23 @@ func formatStatus(s Status) string {
 	}
 	if s.Duration != "" && s.Duration != "0:00:00" {
 		fmt.Fprintf(&b, "\n%s / %s", s.Position, s.Duration)
+	}
+	return b.String()
+}
+
+// formatStatusLine formats the device status on one line for the TUI status bar.
+func formatStatusLine(s Status) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "wiim: %s · vol %d", statusState(s.State), s.Volume)
+	if s.Title != "" {
+		b.WriteString(" · ")
+		if s.Artist != "" {
+			fmt.Fprintf(&b, "%s - ", s.Artist)
+		}
+		b.WriteString(s.Title)
+	}
+	if s.Duration != "" && s.Duration != "0:00:00" {
+		fmt.Fprintf(&b, " (%s/%s)", s.Position, s.Duration)
 	}
 	return b.String()
 }

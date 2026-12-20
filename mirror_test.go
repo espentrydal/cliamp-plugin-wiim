@@ -69,15 +69,39 @@ func TestMirror(t *testing.T) {
 	if i, replace := m.OnTrack("c"); i != 3 || replace || m.Pos != 2 {
 		t.Errorf("skip ahead: %d %v pos %d", i, replace, m.Pos)
 	}
-	if _, replace := m.OnTrack("a"); !replace {
-		t.Error("going back must send a new queue")
+	if i, replace := m.OnTrack("a"); i != 1 || replace || m.Pos != 0 {
+		t.Errorf("going back must jump in place: %d %v pos %d", i, replace, m.Pos)
 	}
-	m = Mirror{IDs: []string{"a", "b"}}
-	if m.OnDevice("a") || !m.OnDevice("b") || m.Pos != 1 {
-		t.Errorf("OnDevice pos %d", m.Pos)
+	if _, replace := m.OnTrack("z"); !replace {
+		t.Error("unknown track must send a new queue")
+	}
+	m = Mirror{IDs: []string{"a", "b", "c", "d"}}
+	if m.OnDevice("a") != 0 || m.OnDevice("b") != 1 || m.Pos != 1 {
+		t.Errorf("OnDevice next: pos %d", m.Pos)
 	}
 	if i, replace := m.OnTrack("b"); i != 0 || replace {
 		t.Error("the echo of player.next must do nothing")
+	}
+	if delta := m.OnDevice("d"); delta != 2 || m.Pos != 3 {
+		t.Errorf("OnDevice multi-track catch-up: delta %d pos %d", delta, m.Pos)
+	}
+}
+
+func TestVolumeDelta(t *testing.T) {
+	for in, want := range map[float64]int{1: 3, -1: -3, 0: 0, 20: 15, -20: -15} {
+		if got := volumeDelta(in); got != want {
+			t.Errorf("volumeDelta(%v) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+func TestFormatStatusLine(t *testing.T) {
+	got := formatStatusLine(Status{
+		State: "PLAYING", Volume: 42, Title: "Track", Artist: "Band", Position: "0:01:02", Duration: "0:03:04",
+	})
+	want := "wiim: playing · vol 42 · Band - Track (0:01:02/0:03:04)"
+	if got != want {
+		t.Errorf("formatStatusLine = %q, want %q", got, want)
 	}
 }
 

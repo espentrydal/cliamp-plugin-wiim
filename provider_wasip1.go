@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"strings"
 	"time"
@@ -12,7 +13,8 @@ import (
 )
 
 const (
-	syncTimer = "sync"
+	syncTimer    = "sync"
+	syncInterval = 3 // seconds between device polls; keeps the single WASM worker free for reads and hooks
 	maxLead   = 15 // seconds; a larger device position is not a start-up delay
 	maxDrift  = 2  // seconds between the clocks before cliamp is moved
 
@@ -41,6 +43,14 @@ var (
 		ID  string
 		Pos float64
 	}
+	// lastVol tracks cliamp's volume in dB so relative +/- changes forward to the WiiM.
+	lastVol float64
+	haveVol bool
+	// modeShuffle, modeRepeat and modeQueued mirror cliamp's playback mode.
+	modeShuffle bool
+	modeRepeat  string
+	modeQueued  int
+	speedWarned bool
 )
 
 type item = map[string]any
@@ -206,6 +216,28 @@ func handleProvider(method string, params json.RawMessage) (any, bool, error) {
 			}
 		}
 		return nil, true, nil
+	case "player.volume":
+		var v struct {
+			DB float64 `json:"db"`
+		}
+		_ = json.Unmarshal(params, &v)
+		onPlayerVolume(v.DB)
+		return nil, true, nil
+	case "player.mode":
+		var m struct {
+			Shuffle bool   `json:"shuffle"`
+			Repeat  string `json:"repeat"`
+		}
+		_ = json.Unmarshal(params, &m)
+		modeShuffle, modeRepeat = m.Shuffle, m.Repeat
+		return nil, true, nil
+	case "queue.change":
+		var q struct {
+			Queued int `json:"queued"`
+		}
+		_ = json.Unmarshal(params, &q)
+		modeQueued = q.Queued
+		return nil, true, nil
 	case "playback.stop", "app.quit":
 		if method == "app.quit" {
 			saveLastQueue()
@@ -314,8 +346,9 @@ func restoreQueue() {
 	if runPos >= 0 {
 		mirror = Mirror{Run: l.Session.Run, IDs: l.Session.Run.Values, Pos: runPos}
 		following = dev
+		syncPlayerState()
 		_ = cliamp.Call("queue.jump", map[string]any{"index": 0}, nil)
-		_ = cliamp.Call("timer.every", map[string]any{"id": syncTimer, "seconds": 1}, nil)
+		_ = cliamp.Call("timer.every", map[string]any{"id": syncTimer, "seconds": syncInterval}, nil)
 		return
 	}
 	resumeAt.ID, resumeAt.Pos = l.LastQueue[index].ID, pos
@@ -415,12 +448,13 @@ func startOnDevice(id string) (int, error) {
 // of its silent stream. Before that, GetPositionInfo can still describe the
 // queue that played before.
 func trackLength(d Device, id string) int {
-	for range 2 * lookupTries {
-		d.Sleep(500 * time.Millisecond)
-		if s, err := d.State(); err != nil || s != "PLAYING" {
+	for range lookupTries {
+		d.Sleep(400 * time.Millisecond)
+		dev, _, dur, err := d.Where()
+		if err != nil || dev != id || dur <= 0 {
 			continue
 		}
-		if dev, _, dur, err := d.Where(); err == nil && dev == id && dur > 0 {
+		if s, err := d.State(); err == nil && s == "PLAYING" {
 			return int(dur) + silencePad
 		}
 	}
@@ -470,7 +504,23 @@ func startMirror(d Device, id string) error {
 			tracks = append(tracks, t)
 		}
 	}
-	r, err := plan(tracks, start)
+	syncPlayerState()
+	queued := 0
+	for _, t := range tracks {
+		if t.Queued {
+			queued++
+		}
+	}
+	modeQueued = queued
+	var (
+		r   Run
+		err error
+	)
+	if singleTrackMode() {
+		r, err = plan(tracks[start:start+1], 0)
+	} else {
+		r, err = plan(tracks, start)
+	}
 	if err != nil {
 		return err
 	}
@@ -479,7 +529,7 @@ func startMirror(d Device, id string) error {
 		return err
 	}
 	mirror = Mirror{Run: r, IDs: r.Values}
-	return cliamp.Call("timer.every", map[string]any{"id": syncTimer, "seconds": 1}, nil)
+	return cliamp.Call("timer.every", map[string]any{"id": syncTimer, "seconds": syncInterval}, nil)
 }
 
 // albumRest returns the tracks of id's album that follow it, then the ones
@@ -539,6 +589,63 @@ func endMirror() {
 	_ = cliamp.Call("timer.cancel", map[string]any{"id": syncTimer}, nil)
 }
 
+func singleTrackMode() bool {
+	return modeShuffle || modeRepeat == "One" || modeQueued > 0
+}
+
+// syncPlayerState reads cliamp's volume, speed and playback mode, and warns
+// once when playback speed is not 1.0x (which breaks silent-stream clock sync).
+func syncPlayerState() {
+	var p struct {
+		Volume  float64 `json:"volume"`
+		Speed   float64 `json:"speed"`
+		Shuffle bool    `json:"shuffle"`
+		Repeat  string  `json:"repeat"`
+	}
+	if cliamp.Call("player.get", map[string]any{}, &p) != nil {
+		return
+	}
+	lastVol, haveVol = p.Volume, true
+	modeShuffle, modeRepeat = p.Shuffle, p.Repeat
+	if p.Speed != 0 && math.Abs(p.Speed-1.0) > 0.01 {
+		if !speedWarned {
+			speedWarned = true
+			message(fmt.Sprintf("wiim: playback speed is %.2fx; press [ or ] to set 1.00x", p.Speed))
+		}
+	} else {
+		speedWarned = false
+	}
+}
+
+// onPlayerVolume forwards relative cliamp +/- volume steps to the WiiM while
+// mirroring, keeping the step bounded so a large jump never blasts the amp.
+func onPlayerVolume(db float64) {
+	if !haveVol {
+		lastVol, haveVol = db, true
+		return
+	}
+	delta := db - lastVol
+	lastVol = db
+	if !mirror.Active() {
+		return
+	}
+	step := volumeDelta(delta)
+	if step == 0 {
+		return
+	}
+	d := device()
+	cur, err := d.Volume()
+	if err != nil {
+		return
+	}
+	next := min(max(cur+step, 0), 100)
+	if err := d.SetVolume(next); err != nil {
+		message("wiim: " + err.Error())
+		return
+	}
+	message(fmt.Sprintf("wiim: volume %d", next))
+}
+
 // onPlaybackState repeats pause and resume on the device.
 func onPlaybackState(status, path string) {
 	if !mirror.Active() {
@@ -564,6 +671,25 @@ func onPlaybackState(status, path string) {
 	}
 }
 
+// jumpToQueueTrack moves cliamp to a later track matching id (for example
+// after the machine wakes up several tracks later).
+func jumpToQueueTrack(id string) bool {
+	var tracks []Track
+	if cliamp.Call("queue.list", map[string]any{}, &tracks) != nil {
+		return false
+	}
+	var q struct {
+		Index int `json:"index"`
+	}
+	_ = cliamp.Call("queue.get", map[string]any{}, &q)
+	for i := q.Index + 1; i < len(tracks); i++ {
+		if v, ok := providerID(tracks[i].Path); ok && v == id {
+			return cliamp.Call("queue.jump", map[string]any{"index": i}, nil) == nil
+		}
+	}
+	return false
+}
+
 // syncDevice runs every second while the device follows cliamp. It moves
 // cliamp on when the device has moved to the next track, and lines cliamp's
 // clock up with the device when the two drift apart.
@@ -576,9 +702,22 @@ func syncDevice() {
 	if err != nil {
 		return
 	}
-	if mirror.OnDevice(id) {
+	if delta := mirror.OnDevice(id); delta > 0 {
+		if modeRepeat == "One" {
+			mirror.Pos -= delta
+			if d.PlayQueueIndex(queueName, mirror.Pos+1) == nil {
+				seekPlayerTo(0)
+			}
+			return
+		}
+		if modeShuffle || modeQueued > 0 {
+			_ = cliamp.Call("player.next", map[string]any{}, nil)
+			return
+		}
 		following = id
-		_ = cliamp.Call("player.next", map[string]any{}, nil)
+		if delta == 1 || !jumpToQueueTrack(id) {
+			_ = cliamp.Call("player.next", map[string]any{}, nil)
+		}
 		return
 	}
 	if mirror.Paused {
@@ -588,9 +727,19 @@ func syncDevice() {
 	if err != nil {
 		return
 	}
+	if state == "PLAYING" {
+		advanced = false
+	}
 	// The device stops at the end of the run it holds. When cliamp has more
 	// tracks, move on now instead of after the silent padding.
 	if !advanced && state == "STOPPED" && mirror.Pos == len(mirror.IDs)-1 {
+		if modeRepeat == "One" {
+			advanced = true
+			if d.PlayQueueIndex(queueName, mirror.Pos+1) == nil {
+				seekPlayerTo(0)
+			}
+			return
+		}
 		var q struct {
 			HasNext bool `json:"has_next"`
 		}

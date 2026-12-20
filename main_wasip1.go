@@ -54,12 +54,18 @@ func handle(method string, params json.RawMessage) (any, error) {
 	}
 	switch method {
 	case "key":
-		out, err := send(device())
+		var p struct {
+			Key string `json:"key"`
+		}
+		_ = json.Unmarshal(params, &p)
+		out, err := handleKey(device(), p.Key)
 		if err != nil {
 			message(err.Error())
 			return nil, nil
 		}
-		message(out)
+		if out != "" {
+			message(out)
+		}
 		return nil, nil
 	case "timer":
 		var p struct{ ID string }
@@ -89,6 +95,67 @@ func handle(method string, params json.RawMessage) (any, error) {
 		stopFollowing()
 	}
 	return run(device(), cmd, args)
+}
+
+// handleKey runs the WiiM action bound to key and returns a status-bar line.
+func handleKey(d Device, key string) (string, error) {
+	switch key {
+	case "", "alt+w":
+		return send(d)
+	case "alt+i":
+		s, err := d.Status()
+		if err != nil {
+			return "", err
+		}
+		return formatStatusLine(s), nil
+	case "alt+p":
+		out, err := run(d, "toggle", nil)
+		if err != nil {
+			return "", err
+		}
+		return "wiim: " + out, nil
+	case "alt+s":
+		stopFollowing()
+		if _, err := run(d, "stop", nil); err != nil {
+			return "", err
+		}
+		return "wiim: stopped", nil
+	case "alt+.":
+		if session != nil {
+			return step(d, 1)
+		}
+		if _, err := run(d, "next", nil); err != nil {
+			return "", err
+		}
+		return "wiim: next", nil
+	case "alt+,":
+		if session != nil {
+			return step(d, -1)
+		}
+		if _, err := run(d, "prev", nil); err != nil {
+			return "", err
+		}
+		return "wiim: prev", nil
+	case "alt+=":
+		out, err := run(d, "vol", []string{"+5"})
+		if err != nil {
+			return "", err
+		}
+		return "wiim: volume " + out, nil
+	case "alt+-":
+		out, err := run(d, "vol", []string{"-5"})
+		if err != nil {
+			return "", err
+		}
+		return "wiim: volume " + out, nil
+	case "alt+m":
+		out, err := run(d, "mute", nil)
+		if err != nil {
+			return "", err
+		}
+		return "wiim: " + out, nil
+	}
+	return "", nil
 }
 
 // send hands the cliamp queue, from the current track on, to the device.

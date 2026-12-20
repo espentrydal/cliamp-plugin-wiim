@@ -16,6 +16,7 @@ type Track struct {
 	Duration    float64 `json:"duration"`
 	AlbumArtURL string  `json:"album_art_url"`
 	Index       int     `json:"index"`
+	Queued      bool    `json:"queued"`
 }
 
 // Kind says how a track reaches the device.

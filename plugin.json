@@ -16,6 +16,9 @@
     "track.change",
     "playback.state",
     "player.seek",
+    "player.volume",
+    "player.mode",
+    "queue.change",
     "playback.stop",
     "track.scrobble"
   ],
@@ -28,7 +31,8 @@
     "stop",
     "next",
     "prev",
-    "vol"
+    "vol",
+    "mute"
   ],
   "fields": [
     {
@@ -41,7 +45,15 @@
     }
   ],
   "keys": {
-    "alt+w": "Send the queue to the WiiM (radio and other streams)"
+    "alt+w": "Send the queue to the WiiM (radio and other streams)",
+    "alt+i": "Show WiiM status",
+    "alt+p": "Play or pause the WiiM",
+    "alt+s": "Stop the WiiM",
+    "alt+.": "Next track on the WiiM",
+    "alt+,": "Previous track on the WiiM",
+    "alt+=": "Raise WiiM volume (+5)",
+    "alt+-": "Lower WiiM volume (-5)",
+    "alt+m": "Mute or unmute the WiiM"
   },
   "provider": {
     "features": [
