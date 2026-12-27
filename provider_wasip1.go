@@ -646,19 +646,23 @@ func onPlayerVolume(db float64) {
 	message(fmt.Sprintf("wiim: volume %d", next))
 }
 
-// onPlaybackState repeats pause and resume on the device.
+// onPlaybackState repeats pause and resume on the device. Even if a timeout
+// restarted the module and cleared mirror, keep forwarding pause/resume for
+// WiiM tracks so playback stays under cliamp's control.
 func onPlaybackState(status, path string) {
-	if !mirror.Active() {
-		return
-	}
 	if _, ok := providerID(path); !ok {
 		return
 	}
-	paused := status == "paused"
-	if paused == mirror.Paused {
+	if status != "paused" && status != "playing" {
 		return
 	}
-	mirror.Paused = paused
+	paused := status == "paused"
+	if mirror.Active() {
+		if paused == mirror.Paused {
+			return
+		}
+		mirror.Paused = paused
+	}
 	d := device()
 	var err error
 	if paused {
